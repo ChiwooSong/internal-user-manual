@@ -10,7 +10,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(root, 'bin', 'cli.js');
 const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
 function fixture(t) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-skill-test-'));
+  // macOS exposes its system temp directory through the /var symlink.
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'manual-skill-test-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const project = path.join(base, '한글 프로젝트 with spaces');
   fs.mkdirSync(project);
@@ -25,6 +26,15 @@ test('install in a Korean path, repeat safely, and report status', t => {
   assert.ok(fs.existsSync(path.join(target, 'assets/manual-template.md')));
   assert.match(run('install', '--project', project).stdout, /Already up to date/);
   assert.match(run('status', '--project', project).stdout, /matches package/);
+});
+
+test('global installation uses the current user home without touching the real home', t => {
+  const { project } = fixture(t);
+  const result = spawnSync(process.execPath, [cli, 'install', '--global'], {
+    encoding: 'utf8', env: { ...process.env, HOME: project, USERPROFILE: project },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(fs.existsSync(path.join(project, '.claude', 'skills', 'internal-user-manual', 'SKILL.md')));
 });
 
 test('preserve modified and extra files; force backs up outside discoverable skills', t => {
